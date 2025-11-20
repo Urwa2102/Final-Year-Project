@@ -1,0 +1,6 @@
+https://pidora.ca/build-a-smart-lidar-scanner-with-your-raspberry-pi-step-by-step/?utm_source=chatgpt.com
+
+https://arxiv.org/html/2508.13319v1#bib.bib3 (A Surveillance Based Interactive Robot)
+
+
+https://medium.com/data-science/indoor-robot-localization-with-slam-f8b447bcb865 (Indoor Robot Localization with SLAM)
