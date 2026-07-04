@@ -1,0 +1,677 @@
+================================================================================
+                    FIRE, SMOKE & PERSON AI MONITOR
+              COMPLETE PROGRESS REPORT (Everything Done So Far)
+================================================================================
+
+Project folder : D:\pyhtonscripts
+Written        : June 2026
+Purpose        : Watch your HP HD Camera live, detect PERSON + FIRE + SMOKE
+                 with AI, show results in a local window OR in a web browser
+                 with low latency (video stays smooth even while AI runs).
+
+This document explains EVERYTHING from scratch. You do not need prior knowledge.
+
+
+================================================================================
+1. WHAT THIS PROJECT DOES (IN SIMPLE WORDS)
+================================================================================
+
+You have a webcam (HP HD Camera). The project:
+
+  1. Sends camera video to a local RTSP stream (like a mini TV channel on
+     your PC at rtsp://127.0.0.1:8554/live).
+
+  2. Reads that stream and runs TWO AI models on each frame:
+       - Person detector  (YOLO11s ONNX)  -> finds people
+       - Fire/smoke detector (ONNX)       -> finds fire and smoke
+
+  3. Draws colored boxes on the video when something is detected.
+
+  4. Shows the result either:
+       - In an OpenCV window on your desktop  (ai_testor.py)
+       - In a web browser via WebRTC         (webrtc_server.py + web page)
+
+The video NEVER freezes while AI runs. AI runs in a background thread.
+The display always shows the latest camera frame with the last known boxes.
+
+
+================================================================================
+2. BIG PICTURE — HOW ALL THE PIECES CONNECT
+================================================================================
+
+Think of it as a chain:
+
+  [ HP HD Camera ]
+         |
+         |  FFmpeg reads camera (publish_camera.ps1)
+         v
+  [ MediaMTX RTSP Server ]  port 8554
+         |
+         |  rtsp://127.0.0.1:8554/live
+         v
+  [ stream_pipeline.py ]  <-- THE BRAIN (capture + AI threads)
+         |
+         +----> ai_testor.py        (local OpenCV window)
+         |
+         +----> webrtc_server.py    (browser at http://localhost:8081)
+                    |
+                    v
+              [ web/index.html ]    (Connect button, stats, alerts)
+
+
+WHAT EACH LAYER DOES:
+
+  MediaMTX        = Receives video and serves it as RTSP. Must run first.
+  publish_camera  = Takes webcam frames and pushes them into MediaMTX.
+  stream_pipeline = Reads RTSP, runs AI, draws boxes, tracks stats.
+  ai_testor       = Shows the annotated video in a desktop window.
+  webrtc_server   = Sends the same annotated video to your browser.
+
+
+================================================================================
+3. WHAT WE BUILT AND FIXED (FULL TIMELINE)
+================================================================================
+
+Below is EVERY major step from the start of this project until now.
+
+--- PHASE 1: FIRST SCRIPT AND OPENVINO ERROR ---
+
+  Started with ai_testor.py using an OpenVINO fire/smoke model.
+
+  PROBLEM:
+    Script used IMG_SIZE = 224 but the OpenVINO model was exported at 640x640.
+    Error: got [1,3,224,224] expecting [1,3,640,640]
+
+  FIX:
+    Changed input size to 640 to match the model's fixed export size.
+
+--- PHASE 2: LAGGY / FROZEN VIDEO ---
+
+  PROBLEM:
+    Old code did capture -> AI -> display in ONE loop on the main thread.
+    OpenVINO on CPU took ~4000 ms per frame, so the window froze.
+
+  FIX:
+    Split work into separate threads:
+      - Capture thread  (reads camera/RTSP as fast as possible)
+      - Detection thread (runs AI in background)
+      - Display path     (never waits for AI)
+    Created stream_pipeline.py as the shared engine.
+
+--- PHASE 3: WEBRTC WEBSITE ---
+
+  Built a browser viewer so you don't need OpenCV on another machine.
+
+  FILES CREATED:
+    webrtc_server.py  — Python web server + WebRTC video stream
+    web/index.html    — Dashboard with Connect button, stats, alerts
+
+  The page shows:
+    - Live video
+    - AI latency (ms)
+    - Display FPS, Capture FPS, Queue depth
+    - Detection alerts (person / fire / smoke)
+
+--- PHASE 4: LOW-LATENCY OPTIMIZATION (YOUR REFERENCE CODE) ---
+
+  Studied your multi-model reference script (fire / weapon / person) and
+  applied the same patterns:
+
+    - Bounded Queue (max 3 frames) with put_nowait — drop old frames
+    - Detection in background thread
+    - Overlay lock for safe sharing between threads
+    - Main/display path never blocks on AI
+    - Optional FFmpeg re-stream of annotated video
+
+  Also removed a 30-frame grab() drain that caused Capture FPS to drop to 0.5.
+
+--- PHASE 5: GREEN CORRUPTION ON WEBSITE ---
+
+  PROBLEM:
+    Video looked fine in VLC but showed green macroblock corruption in the
+    browser. OpenCV's built-in H.264 RTSP decoder was corrupting frames.
+
+  FIX:
+    Created rtsp_capture.py — reads RTSP through FFmpeg pipe instead of
+    OpenCV VideoCapture. Same decode engine VLC uses. Corruption gone.
+
+--- PHASE 6: WEBRTC CONNECT FAILED ---
+
+  PROBLEM:
+    Browser Connect button failed due to broken _boost_video_bitrate() code
+    that used a browser-only API on the server side.
+
+  FIX:
+    Removed the broken bitrate boost function.
+
+--- PHASE 7: PORT 8080 IN USE ---
+
+  PROBLEM:
+    Default port 8080 was already taken on your PC.
+
+  FIX:
+    Run server on port 8081:
+      py webrtc_server.py --port 8081
+    Open: http://localhost:8081
+
+--- PHASE 8: FFMPEG CAMERA BUFFER OVERFLOW ---
+
+  PROBLEM:
+    Error: "real-time buffer [HP HD Camera] too full" and dropped frames.
+    Webcam sent frames faster than FFmpeg could encode and push to RTSP.
+    Dropped frames caused broken H.264 downstream.
+
+  FIX:
+    Created publish_camera.ps1 and publish_camera.bat with tuned settings:
+      -rtbufsize 100M
+      -thread_queue_size 512
+      -video_size 640x480
+      -framerate 15
+      H.264 ultrafast + zerolatency
+      TCP transport to MediaMTX
+
+--- PHASE 9: POWERSHELL FFMPEG ERRORS ---
+
+  PROBLEM:
+    Pasting FFmpeg flags line-by-line in PowerShell failed because PowerShell
+    treats each line as a separate command.
+
+  FIX:
+    Use the .ps1 script (runs whole command at once) or the .bat file in CMD.
+
+--- PHASE 10: DUAL-MODEL SETUP (PERSON + FIRE/SMOKE) ---
+
+  Added person detection alongside fire/smoke.
+
+  Created model_config.py — central place for model paths and thresholds.
+
+  MODELS USED NOW:
+    Person : D:\pyhtonscripts\yolo11s (1).onnx   (640x640, ONNX Runtime)
+    Hazard : D:\Downloads\fire_smoke.onnx          (320x320, ONNX Runtime)
+
+  Removed: best10.onnx (you deleted it)
+
+  Fallback order for fire/smoke (if primary missing):
+    1. D:\Downloads\fire_smoke.onnx      (~230 ms — FAST, currently used)
+    2. D:\Downloads\fire_smoke.pt
+    3. D:\Downloads\fire_smoke_openvino_model  (~800–5000 ms — SLOW, avoid)
+
+--- PHASE 11: HIGH LATENCY WITH PARALLEL DUAL THREADS ---
+
+  PROBLEM:
+    Running person and fire/smoke models in two parallel threads caused
+    ~1200 ms latency due to CPU contention (Intel i5-8265U, no GPU).
+
+  FIX:
+    Switched to ROUND-ROBIN single detection thread:
+      Frame 1, 3, 5 ... -> person model
+      Frame 2, 4, 6 ... -> fire/smoke model
+    Last person + hazard boxes are merged on the live frame.
+    Target: ~150–420 ms per inference step.
+
+--- PHASE 12: PERSON NOT DETECTED ---
+
+  PROBLEM:
+    Person model ran but boxes did not appear.
+
+  FIXES APPLIED:
+    - Lowered confidence thresholds (PERSON_CONF = 0.15, predict conf 0.10)
+    - Filter to COCO class 0 (person only)
+    - Cyan box color (0, 255, 255) for visibility
+
+--- PHASE 13: PERSON ONNX CRASH AT 320 ---
+
+  PROBLEM:
+    Tried to run person model at imgsz=320 for speed. Crashed because
+    yolo11s (1).onnx is fixed at 640x640 input.
+
+  FIX:
+    PERSON_IMG_SIZE locked back to 640 in model_config.py.
+
+--- PHASE 14: FIRE/SMOKE SPEED ---
+
+  Exported fire_smoke.onnx at 320x320 for ~230 ms inference vs OpenVINO
+  at 640 which was ~800–5000 ms on your CPU.
+
+--- PHASE 15: AI LATENCY 0 ms AND NO DETECTIONS (LATEST FIX) ---
+
+  PROBLEM (your screenshot):
+    Video was live (~15 fps capture, ~30 fps display) but:
+      - AI latency showed 0 ms
+      - No bounding boxes
+      - "No person, fire, or smoke detected"
+
+  ROOT CAUSE:
+    The webrtc_server.py process was still running OLD code from before fixes.
+    The detection thread had died or never completed inference (earlier ONNX
+    size crash). Video kept working but AI never ran.
+
+  FIXES APPLIED:
+    1. Detection loop now always uses the latest frame (not queue-only).
+    2. try/except + logging so detection thread doesn't die silently.
+    3. Added detect_alive and detect_errors to /stats endpoint.
+    4. Restarted webrtc_server.py on port 8081 with current code.
+
+  VERIFIED WORKING AFTER RESTART:
+    - AI latency: ~140–420 ms
+    - Person detected at 0.95 confidence
+    - detect_alive: true, detect_errors: 0
+
+  IMPORTANT RULE:
+    After ANY code change, RESTART webrtc_server.py or ai_testor.py.
+    First ~3 seconds after startup may show 0 ms while models warm up.
+
+
+================================================================================
+4. CURRENT ARCHITECTURE (DETAILED)
+================================================================================
+
+                    +------------------+
+                    |    MediaMTX      |
+                    |  RTSP :8554      |
+                    +--------+---------+
+                             |
+              rtsp://127.0.0.1:8554/live
+                             |
+              +--------------v--------------+
+              |   FFmpegRtspCapture         |
+              |   (rtsp_capture.py)         |
+              |   FFmpeg pipe, BGR frames   |
+              +--------------+--------------+
+                             |
+              +--------------v--------------+
+              |   LowLatencyPipeline        |
+              |   (stream_pipeline.py)      |
+              |                             |
+              |  [Capture Thread]           |
+              |   read frame -> 640x480     |
+              |   store _latest_frame       |
+              |   push copy to Queue (max 3)|
+              |                             |
+              |  [Detection Thread]         |
+              |   round-robin:              |
+              |     odd frames  -> person   |
+              |     even frames -> hazard   |
+              |   merge boxes on live frame |
+              |   update infer_ms stat      |
+              +--------------+--------------+
+                             |
+              +--------------+--------------+
+              |                             |
+     ai_testor.py                  webrtc_server.py
+     OpenCV window                  Browser WebRTC
+              |                             |
+              v                             v
+     cv2.imshow()                  web/index.html
+
+
+KEY DESIGN RULE:
+  Video display is ALWAYS live. AI runs separately. Boxes come from the
+  last completed inference. Display never waits for AI.
+
+
+DETECTION MODE: ROUND-ROBIN (single thread)
+  - Only ONE model runs per frame (saves CPU on your i5 laptop).
+  - Person model ~165–480 ms, fire/smoke ~130–230 ms per call.
+  - Both result sets are kept and drawn together on the video.
+
+
+BOX COLORS:
+  Person  = Cyan   (0, 255, 255)
+  Fire    = Red    (0, 0, 255)
+  Smoke   = Gray   (128, 128, 128)
+
+
+================================================================================
+5. ALL FILES IN THE PROJECT (WHAT EACH ONE DOES)
+================================================================================
+
+--- CORE FILES (the main system) ---
+
+model_config.py
+  Central configuration for AI models.
+  - Person model path: yolo11s (1).onnx
+  - Hazard model fallback list (ONNX -> .pt -> OpenVINO)
+  - Image sizes: person=640, hazard=320
+  - Confidence thresholds
+  - resolve_person_model() and resolve_hazard_model() functions
+
+stream_pipeline.py
+  THE ENGINE. Not run directly. Used by ai_testor.py and webrtc_server.py.
+  - LowLatencyPipeline class
+  - Capture thread + Detection thread
+  - Round-robin dual-model inference
+  - get_frame() returns live frame with boxes + HUD overlay
+  - stats() returns infer_ms, FPS, detections, detect_alive, detect_errors
+  - Model warmup on startup
+
+rtsp_capture.py
+  FFmpeg-based RTSP reader (replaces fragile OpenCV H.264 decode).
+  - FFmpegRtspCapture class
+  - Reads raw BGR frames via FFmpeg subprocess pipe
+  - Auto-finds FFmpeg at D:\Downloads\ffmpeg-...\bin\ffmpeg.exe
+
+ai_testor.py
+  LOCAL VIEWER — OpenCV window on your desktop.
+  - Loads both models via model_config.py
+  - Starts LowLatencyPipeline
+  - Shows "REALTIME AI MONITOR" window with boxes and HUD
+  - ESC to quit
+  - Optional FFmpeg re-stream (disabled by default)
+
+webrtc_server.py
+  BROWSER VIEWER — WebRTC stream + web dashboard.
+  - Starts same LowLatencyPipeline
+  - aiohttp web server (default port 8080, you use 8081)
+  - POST /offer  — WebRTC signaling
+  - GET  /stats  — live AI metrics JSON
+  - GET  /       — serves web/index.html
+
+web/index.html
+  Browser dashboard UI.
+  - Title: "Fire, Smoke & Person Monitor"
+  - Connect / Disconnect buttons
+  - Live video player (WebRTC)
+  - Stats: AI latency, Display FPS, Capture FPS, Queue depth
+  - Detections panel with alerts
+
+--- CAMERA PUBLISHING ---
+
+publish_camera.ps1
+  PowerShell script. Publishes HP HD Camera to MediaMTX.
+  Run:  cd D:\pyhtonscripts
+        .\publish_camera.ps1
+
+publish_camera.bat
+  Same thing for CMD / double-click. Avoids PowerShell line-break issues.
+
+--- OPTIONAL / HELPER ---
+
+ffmpeg_streamer.py
+  Pipes annotated frames back to RTSP via FFmpeg (optional re-stream).
+  Used when ENABLE_FFMPEG_OUTPUT = True in ai_testor.py.
+  Output URL example: rtsp://127.0.0.1:8554/detected
+
+--- UTILITY SCRIPTS (pre-existing, for testing) ---
+
+lagtester.py
+  Raw RTSP viewer with NO AI. Use to verify MediaMTX + camera work.
+
+latencytest.py
+  Measures capture/pipeline delay with dummy AI. For debugging latency.
+
+newfile.py
+  Lists OpenVINO devices on your PC.
+
+--- DOCUMENTATION ---
+
+PROJECT_SUMMARY.txt
+  Earlier summary (partially outdated — use PROGRESS_2.txt instead).
+
+PROGRESS_2.txt
+  This file — full up-to-date progress report.
+
+--- OTHER ---
+
+requirements.txt
+  Python packages needed (see Section 8).
+
+kernel.errors.txt
+  System log file, not part of the app. Can ignore.
+
+
+================================================================================
+6. AI MODELS (CURRENT SETUP)
+================================================================================
+
+YOUR PC: Intel i5-8265U, CPU ONLY (no CUDA GPU).
+
++-------------+----------------------------------+----------+------------------+
+| Role        | File                             | Input    | Speed on CPU     |
++-------------+----------------------------------+----------+------------------+
+| Person      | D:\pyhtonscripts\yolo11s (1).onnx| 640x640  | ~165–480 ms      |
+| Fire/Smoke  | D:\Downloads\fire_smoke.onnx     | 320x320  | ~130–230 ms      |
++-------------+----------------------------------+----------+------------------+
+
+Backend for both: ONNX Runtime 1.26.0, CPUExecutionProvider
+
+CONFIDENCE THRESHOLDS (model_config.py):
+  PERSON_CONF         = 0.15   (minimum to show box)
+  PERSON_PREDICT_CONF = 0.10   (passed to YOLO predict)
+  HAZARD_CONF         = 0.35   (fire/smoke)
+  PERSON_CLASS_ID     = 0      (COCO "person" class only)
+
+DO NOT USE (slow):
+  fire_smoke_openvino_model  — 800 to 5000 ms on your CPU
+
+DELETED BY YOU:
+  best10.onnx — removed from project
+
+
+================================================================================
+7. HOW TO RUN (STEP BY STEP)
+================================================================================
+
+PREREQUISITES (one-time):
+  1. Python 3 installed (you use: py ...)
+  2. FFmpeg installed at:
+     D:\Downloads\ffmpeg-2026-06-08-git-6028720d70-essentials_build\...\bin\
+  3. MediaMTX running on port 8554
+  4. Python packages:
+       cd D:\pyhtonscripts
+       py -m pip install -r requirements.txt
+
+EVERY TIME YOU WANT TO USE THE SYSTEM:
+
+  STEP 1 — Start MediaMTX (RTSP server on port 8554)
+           Must be running before anything else.
+
+  STEP 2 — Publish camera to RTSP
+           Open PowerShell:
+             cd D:\pyhtonscripts
+             .\publish_camera.ps1
+           Leave this window running. It pushes webcam to:
+             rtsp://127.0.0.1:8554/live
+
+  STEP 3 — Choose ONE viewer (do NOT run both at same time):
+
+     OPTION A — Local OpenCV window:
+       cd D:\pyhtonscripts
+       py ai_testor.py
+       Press ESC to quit.
+
+     OPTION B — Browser WebRTC (what you use most):
+       cd D:\pyhtonscripts
+       py webrtc_server.py --port 8081
+       Open browser: http://localhost:8081
+       Click "Connect"
+       Click "Disconnect" when done.
+
+  OPTIONAL — Verify stream without AI first:
+       py lagtester.py
+
+
+================================================================================
+8. PYTHON PACKAGES (requirements.txt)
+================================================================================
+
+  ultralytics    — YOLO model loading and inference
+  opencv-python  — Video display (ai_testor) and drawing
+  aiortc         — WebRTC video streaming to browser
+  aiohttp        — Web server for WebRTC signaling and /stats
+  av             — Video frame encoding for WebRTC
+  onnxruntime    — Fast ONNX inference backend
+  onnx           — ONNX model support
+
+Install:  py -m pip install -r requirements.txt
+
+
+================================================================================
+9. HUD AND WEB STATS EXPLAINED
+================================================================================
+
+When video is running you see these numbers:
+
+  AI latency (infer_ms)
+    Time in milliseconds for the LAST completed model run.
+    Person frames: typically 150–480 ms
+    Fire/smoke frames: typically 130–230 ms
+    If stuck at 0 ms for more than ~5 seconds -> detection thread is dead.
+    Restart the server/script.
+
+  Display FPS
+    How fast the viewer refreshes (OpenCV or WebRTC).
+    Usually ~30 fps for browser, depends on your PC.
+
+  Capture FPS
+    How fast frames arrive from RTSP/camera.
+    Target: ~15 fps (set in publish_camera.ps1 and pipeline).
+
+  Queue depth
+    Frames waiting in the AI queue (max 3).
+    Should stay 0–3. If always maxed, AI is slower than capture.
+
+  detect_alive (in /stats JSON only)
+    true  = detection thread is running and completed at least one inference
+    false = detection not working yet (startup) or broken
+
+  detect_errors (in /stats JSON only)
+    Count of detection exceptions. Should stay 0.
+
+
+================================================================================
+10. WEB DASHBOARD (web/index.html)
+================================================================================
+
+URL: http://localhost:8081  (or 8080 if default port is free)
+
+  Connect     — Starts WebRTC video stream from server
+  Disconnect  — Stops the stream
+
+  Live video  — Shows annotated feed with green HUD overlay on video
+
+  Live stats sidebar:
+    AI latency, Display FPS, Capture FPS, Queue depth
+
+  Detections panel:
+    Lists current detections: person / fire / smoke with confidence %
+    Shows "No person, fire, or smoke detected" when nothing found
+
+
+================================================================================
+11. PERFORMANCE ON YOUR HARDWARE
+================================================================================
+
+  CPU: Intel i5-8265U (no NVIDIA GPU)
+
+  Single model inference (measured):
+    Person ONNX @640     ~165–480 ms
+    Fire/smoke ONNX @320 ~130–230 ms
+    Fire/smoke OpenVINO  ~800–5000 ms  (DO NOT USE)
+
+  Round-robin dual model:
+    One model per frame, alternating.
+    Effective update rate: each model runs every ~2nd inference cycle.
+    Total perceived latency: ~200–400 ms for the model that just ran.
+
+  Why not run both models in parallel?
+    Tried it. CPU contention pushed latency to ~1200 ms. Round-robin is faster.
+
+  Why not run ai_testor.py AND webrtc_server.py together?
+    Both load the same heavy models = double CPU/RAM usage. Pick one.
+
+
+================================================================================
+12. ALL PROBLEMS WE HIT AND HOW TO FIX THEM
+================================================================================
+
+  Problem                          Fix
+  -------------------------------------------------------------------------
+  OpenVINO size 224 vs 640 error   Use imgsz=640 for OpenVINO models
+  Video frozen / laggy               Threaded pipeline (already fixed)
+  Green blocks on website            FFmpeg RTSP capture (rtsp_capture.py)
+  WebRTC Connect failed              Removed broken bitrate code
+  Port 8080 in use                   Use --port 8081
+  Camera buffer overflow             publish_camera.ps1 with -rtbufsize 100M
+  PowerShell ffmpeg errors           Use .ps1 script, not line-by-line paste
+  AI latency ~4000 ms                Use fire_smoke.onnx not OpenVINO
+  AI latency ~1200 ms (dual thread) Round-robin single thread
+  Person not detected                Lower conf, cyan boxes, class filter
+  Person crash at imgsz 320          Person ONNX requires 640 (fixed)
+  AI 0 ms, no detections             Restart server after code changes
+  Stream not opened                  Start MediaMTX + publish_camera first
+  [h264] decode errors               Usually from dropped camera frames;
+                                     restart publish_camera.ps1
+  Web page Disconnected              Run webrtc_server, click Connect
+  detect_alive false                 Wait 3 sec or restart server
+
+
+================================================================================
+13. WHAT NOT TO DO
+================================================================================
+
+  - Do NOT run ai_testor.py and webrtc_server.py at the same time.
+  - Do NOT paste FFmpeg commands line-by-line in PowerShell.
+  - Do NOT change person model to imgsz=320 (ONNX is fixed at 640).
+  - Do NOT use fire_smoke_openvino_model if you want low latency.
+  - Do NOT forget to restart the server after editing Python files.
+  - Do NOT expect instant AI stats on startup — models warm up ~3 seconds.
+
+
+================================================================================
+14. OPTIONAL FEATURES (NOT YET IMPLEMENTED)
+================================================================================
+
+  - DeepSORT person tracking (you asked about it — not built yet)
+  - Smaller/faster person model (would need re-export from YOLO at new size)
+  - GPU acceleration (your PC has no CUDA; would need compatible hardware)
+  - Weapon detection (was in your reference code, not added to this project)
+  - Automatic restart of detection thread if it dies (partially addressed
+    with logging + detect_alive stat; full auto-restart not implemented)
+
+
+================================================================================
+15. QUICK COMMAND REFERENCE
+================================================================================
+
+  # Terminal 1 — Camera to RTSP
+  cd D:\pyhtonscripts
+  .\publish_camera.ps1
+
+  # Terminal 2 — Browser viewer
+  cd D:\pyhtonscripts
+  py webrtc_server.py --port 8081
+  # Open http://localhost:8081 -> Connect
+
+  # OR Terminal 2 — Local window viewer
+  py ai_testor.py
+
+  # Check live stats from command line
+  py -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8081/stats').read())"
+
+  # Kill process on port 8081 if restart fails (PowerShell)
+  Get-NetTCPConnection -LocalPort 8081 | Select OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+
+  # List FFmpeg cameras if "HP HD Camera" name is wrong
+  ffmpeg -list_devices true -f dshow -i dummy
+
+
+================================================================================
+16. SUMMARY IN ONE PARAGRAPH
+================================================================================
+
+This project streams your HP HD Camera through MediaMTX (RTSP), reads it
+with FFmpeg (not OpenCV decode), and runs two YOLO ONNX models in a
+round-robin background thread — person detection at 640px and fire/smoke
+at 320px — while keeping video smooth in a separate display path. You can
+view the annotated stream locally (ai_testor.py) or in a browser (webrtc_server.py
+on port 8081). Many bugs were fixed along the way: frozen video, green
+corruption, camera buffer overflow, WebRTC errors, wrong model sizes, high
+latency from parallel inference, and a stale server process that showed 0 ms
+AI latency with no detections until restarted. After restart, person detection
+works at ~95% confidence with ~140–420 ms AI latency on your CPU-only laptop.
+
+
+================================================================================
+END OF PROGRESS_2.txt
+================================================================================

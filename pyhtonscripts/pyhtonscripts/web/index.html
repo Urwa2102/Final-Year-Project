@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fire & Smoke Live Monitor</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --panel: #141b2d;
+      --text: #e8eefc;
+      --muted: #9aa8c7;
+      --accent: #ff6b35;
+      --ok: #3ddc97;
+      --danger: #ff4d4f;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, Segoe UI, Arial, sans-serif;
+      background: radial-gradient(circle at top, #1a2440, var(--bg));
+      color: var(--text);
+    }
+
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.6rem;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      margin-top: 6px;
+      font-size: 0.95rem;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: white;
+    }
+
+    button.secondary {
+      background: #24304d;
+      color: var(--text);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid #24304d;
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 12px;
+      object-fit: contain;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.95rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #666;
+    }
+
+    .dot.live { background: var(--ok); }
+    .dot.error { background: var(--danger); }
+
+    .metrics {
+      display: grid;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .metric {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 12px;
+      background: #0f1526;
+      border-radius: 10px;
+    }
+
+    .metric strong { color: white; }
+
+    .alerts {
+      margin-top: 16px;
+    }
+
+    .alert {
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: rgba(255, 77, 79, 0.12);
+      border: 1px solid rgba(255, 77, 79, 0.35);
+    }
+
+    .person-alert {
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: rgba(64, 156, 255, 0.12);
+      border: 1px solid rgba(64, 156, 255, 0.35);
+    }
+
+    .smoke-alert {
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: rgba(154, 168, 199, 0.12);
+      border: 1px solid rgba(154, 168, 199, 0.35);
+    }
+
+    .weapon-alert {
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: rgba(255, 165, 64, 0.12);
+      border: 1px solid rgba(255, 165, 64, 0.35);
+    }
+
+    .empty {
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+      header { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Fire, Smoke, Person & Weapon Monitor</h1>
+        <div class="subtitle">Low-latency WebRTC stream with AI detections</div>
+      </div>
+      <div class="actions">
+        <button id="connectBtn">Connect</button>
+        <button id="disconnectBtn" class="secondary" disabled>Disconnect</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="status" id="status">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Disconnected</span>
+        </div>
+        <video id="video" autoplay playsinline muted></video>
+      </section>
+
+      <aside class="card">
+        <h2 style="margin-top:0;font-size:1.1rem;">Live Stats</h2>
+        <div class="metrics">
+          <div class="metric"><span>AI latency</span><strong id="inferMs">-</strong></div>
+          <div class="metric"><span>Display FPS</span><strong id="displayFps">-</strong></div>
+          <div class="metric"><span>Capture FPS</span><strong id="captureFps">-</strong></div>
+          <div class="metric"><span>Queue depth</span><strong id="queueSize">-</strong></div>
+        </div>
+
+        <div class="alerts">
+          <h2 style="font-size:1.1rem;">Detections</h2>
+          <div id="alerts">
+            <div class="empty">No person, fire, smoke, or weapon detected</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const connectBtn = document.getElementById("connectBtn");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+    const video = document.getElementById("video");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const inferMs = document.getElementById("inferMs");
+    const displayFps = document.getElementById("displayFps");
+    const captureFps = document.getElementById("captureFps");
+    const queueSize = document.getElementById("queueSize");
+    const alerts = document.getElementById("alerts");
+
+    let pc = null;
+    let statsTimer = null;
+
+    function setStatus(state, text) {
+      statusDot.className = "dot " + state;
+      statusText.textContent = text;
+    }
+
+    async function connect() {
+      connectBtn.disabled = true;
+      setStatus("", "Connecting...");
+
+      pc = new RTCPeerConnection({
+        iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+      });
+
+      pc.ontrack = (event) => {
+        video.srcObject = event.streams[0];
+        setStatus("live", "Live");
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed") {
+          setStatus("error", "Connection failed");
+          cleanup();
+        }
+      };
+
+      pc.addTransceiver("video", { direction: "recvonly" });
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      const response = await fetch("/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sdp: pc.localDescription.sdp,
+          type: pc.localDescription.type,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Server rejected WebRTC offer");
+      }
+
+      const answer = await response.json();
+      await pc.setRemoteDescription(answer);
+
+      disconnectBtn.disabled = false;
+      statsTimer = setInterval(refreshStats, 1000);
+    }
+
+    async function refreshStats() {
+      try {
+        const response = await fetch("/stats");
+        const data = await response.json();
+        if (!data.ready) return;
+
+        inferMs.textContent = `${data.infer_ms} ms`;
+        displayFps.textContent = data.display_fps;
+        captureFps.textContent = data.capture_fps;
+        queueSize.textContent = data.queue_size ?? "-";
+
+        if (!data.detections.length) {
+          alerts.innerHTML = '<div class="empty">No person, fire, smoke, or weapon detected</div>';
+          return;
+        }
+
+        alerts.innerHTML = data.detections.map((det) => {
+          const label = det.label.toLowerCase();
+          let cls = "smoke-alert";
+          if (label === "person") cls = "person-alert";
+          else if (label === "fire") cls = "alert";
+          else if (label === "weapon") cls = "weapon-alert";
+          return `
+          <div class="${cls}">
+            <strong>${det.label.toUpperCase()}</strong>
+            confidence ${det.confidence}
+          </div>
+        `;
+        }).join("");
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function cleanup() {
+      if (statsTimer) {
+        clearInterval(statsTimer);
+        statsTimer = null;
+      }
+      if (pc) {
+        pc.close();
+        pc = null;
+      }
+      video.srcObject = null;
+      connectBtn.disabled = false;
+      disconnectBtn.disabled = true;
+      setStatus("", "Disconnected");
+    }
+
+    connectBtn.addEventListener("click", async () => {
+      try {
+        await connect();
+      } catch (err) {
+        console.error(err);
+        setStatus("error", err.message);
+        cleanup();
+      }
+    });
+
+    disconnectBtn.addEventListener("click", cleanup);
+  </script>
+</body>
+</html>

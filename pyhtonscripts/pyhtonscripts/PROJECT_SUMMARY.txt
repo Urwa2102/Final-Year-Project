@@ -1,0 +1,386 @@
+================================================================================
+                    FIRE/SMOKE AI STREAMING PROJECT
+                         COMPLETE SUMMARY
+================================================================================
+Location : d:\pyhtonscripts
+Date     : June 2026
+Purpose  : Real-time fire/smoke detection on RTSP camera stream with low latency
+           local preview and browser-based WebRTC viewer.
+
+================================================================================
+WHAT WAS DONE (CHRONOLOGICAL)
+================================================================================
+
+1. FIXED OPENVINO TENSOR SIZE ERROR
+   - Original ai_testor.py used IMG_SIZE = 224
+   - OpenVINO model requires fixed input [1,3,640,640]
+   - Error: got [1,3,224,224] expecting [1,3,640,640]
+   - Fix: set IMG_SIZE = 640 to match metadata.yaml
+
+2. FIXED LAGGY / FROZEN VIDEO
+   - Old code ran capture -> AI -> display in ONE loop
+   - OpenVINO inference on CPU took ~4000ms, freezing the window
+   - Fix: split into separate threads so video never waits on AI
+
+3. BUILT WEBRTC WEBSITE
+   - Created webrtc_server.py + web/index.html
+   - Browser can view live AI-annotated stream at http://localhost:8080
+   - Shows AI latency, FPS, and detection alerts
+
+4. OPTIMIZED FOR LOW LATENCY (REFERENCE CODE LOGIC)
+   - Studied user's multi-model reference script (fire/weapon/person)
+   - Applied same patterns:
+       * Bounded Queue with put_nowait (drop old frames)
+       * Detection in background thread
+       * Main/display path never blocks on AI
+       * Overlay lock for thread-safe handoff
+       * Optional FFmpeg RTSP re-stream
+   - Removed 30-frame grab() drain that caused 0.5 Capture FPS
+   - Switched to fast cap.read() loop
+   - Prefer .pt model at imgsz=320 (fast) over OpenVINO 640 (slow)
+
+5. SYSTEM CHECKS PERFORMED
+   - GPU: CUDA not available (CPU-only inference)
+   - Models on disk:
+       * D:\Downloads\fire_smoke_openvino_model  --> EXISTS (currently used)
+       * D:\Fypmodels\fire_smoke.pt              --> NOT FOUND on this PC
+   - To get AI latency under 1000ms: copy fire_smoke.pt to this machine
+
+================================================================================
+ARCHITECTURE (HOW IT WORKS NOW)
+================================================================================
+
+                    +------------------+
+                    |   MediaMTX       |
+                    |  RTSP Server     |
+                    |  port 8554       |
+                    +--------+---------+
+                             |
+              rtsp://localhost:8554/live
+                             |
+              +--------------v--------------+
+              |     stream_pipeline.py      |
+              |                             |
+              |  [Capture Thread]           |
+              |   cap.read() -> resize      |
+              |   -> latest_frame           |
+              |   -> Queue (max 3, drop old)|
+              |                             |
+              |  [Detection Thread]         |
+              |   queue.get() -> YOLO       |
+              |   -> update detections      |
+              |   -> update infer_ms stat   |
+              +--------------+--------------+
+                             |
+              +--------------+--------------+
+              |                             |
+     ai_testor.py                  webrtc_server.py
+     (OpenCV window)               (browser WebRTC)
+              |                             |
+              v                             v
+     cv2.imshow()                  web/index.html
+                                   http://localhost:8080
+
+KEY DESIGN RULE:
+  Video display is ALWAYS live. AI runs separately. Boxes are drawn from
+  the last completed inference result. Display never waits for AI.
+
+================================================================================
+FILE-BY-FILE DESCRIPTION
+================================================================================
+
+--------------------------------------------------------------------------------
+ai_testor.py
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  Main local viewer script. Opens an OpenCV window on your PC.
+
+WHAT IT DOES:
+  1. Connects to RTSP stream (rtsp://localhost:8554/live)
+  2. Loads fire/smoke YOLO model (prefers .pt, falls back to OpenVINO)
+  3. Starts LowLatencyPipeline (capture + detection threads)
+  4. Shows live video with fire/smoke bounding boxes and HUD stats
+  5. Optional: re-stream annotated video via FFmpeg (disabled by default)
+
+CONFIGURATION (edit at top of file):
+  RTSP_URL              = rtsp://localhost:8554/live
+  MODEL_PATH            = D:\Fypmodels\fire_smoke.pt
+  FALLBACK_MODEL        = D:\Downloads\fire_smoke_openvino_model
+  ENABLE_FFMPEG_OUTPUT  = False  (set True to re-stream to MediaMTX)
+  FFMPEG_OUTPUT_URL     = rtsp://127.0.0.1:8554/detected
+
+HOW TO RUN:
+  py ai_testor.py
+
+CONTROLS:
+  ESC = quit
+
+DO NOT RUN AT SAME TIME AS:
+  webrtc_server.py (both load AI model, double CPU usage)
+
+--------------------------------------------------------------------------------
+stream_pipeline.py
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  Core engine. NOT run directly. Imported by ai_testor.py and webrtc_server.py.
+
+WHAT IT DOES:
+  1. Opens RTSP capture with buffer size 1 (low latency)
+  2. Capture thread:
+     - Reads frames as fast as possible
+     - Resizes to 640x480
+     - Stores latest_frame
+     - Pushes copy to bounded Queue (size 3); drops if full
+  3. Detection thread:
+     - Pulls frames from queue
+     - Runs YOLO predict()
+     - Stores detection boxes + inference time (infer_ms)
+  4. get_frame():
+     - Returns live frame with last detection boxes drawn on top
+     - Adds HUD: AI ms, Display FPS, Capture FPS, Queue depth
+  5. Model warmup on startup (first inference is not counted as cold start)
+  6. Auto-selects imgsz: 320 for .pt models, 640 for OpenVINO
+
+CLASSES:
+  LowLatencyPipeline  - main pipeline class
+  Detection           - single detection result (box, label, confidence)
+  PipelineStats       - runtime statistics
+
+--------------------------------------------------------------------------------
+webrtc_server.py
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  Web server that streams AI-annotated video to a browser via WebRTC.
+
+WHAT IT DOES:
+  1. Starts LowLatencyPipeline (same as ai_testor.py)
+  2. Runs aiohttp web server on port 8080
+  3. Serves web/index.html at http://localhost:8080
+  4. Handles WebRTC signaling via POST /offer
+  5. Sends processed video frames to browser
+  6. Exposes GET /stats for live AI metrics (latency, FPS, detections)
+
+HOW TO RUN:
+  py webrtc_server.py
+
+OPTIONAL ARGS:
+  --host 0.0.0.0
+  --port 8080
+  --rtsp rtsp://localhost:8554/live
+  --model path/to/model.pt
+
+THEN:
+  Open browser -> http://localhost:8080 -> click Connect
+
+--------------------------------------------------------------------------------
+web/index.html
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  Browser dashboard UI. Served automatically by webrtc_server.py.
+
+WHAT IT DOES:
+  1. Shows live WebRTC video player
+  2. Connect / Disconnect buttons
+  3. Live stats panel:
+     - AI latency (ms)
+     - Display FPS
+     - Capture FPS
+     - Queue depth
+  4. Detections panel (fire/smoke alerts with confidence)
+
+NOT RUN DIRECTLY - open via webrtc_server.py in browser.
+
+--------------------------------------------------------------------------------
+ffmpeg_streamer.py
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  Helper module. NOT run directly. Used by ai_testor.py when enabled.
+
+WHAT IT DOES:
+  1. Spawns FFmpeg as subprocess
+  2. Pipes raw BGR video frames to FFmpeg stdin
+  3. FFmpeg encodes H.264 and publishes to RTSP URL
+  4. Uses ultrafast + zerolatency preset for minimum delay
+
+CLASS:
+  FFmpegRtspStreamer(output_url, width, height, fps)
+
+ENABLE IN ai_testor.py:
+  ENABLE_FFMPEG_OUTPUT = True
+  FFMPEG_OUTPUT_URL = rtsp://127.0.0.1:8554/detected
+
+THEN view in VLC: rtsp://localhost:8554/detected
+
+--------------------------------------------------------------------------------
+requirements.txt
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  Python package dependencies list.
+
+PACKAGES:
+  ultralytics   - YOLO model loading and inference
+  opencv-python - Video capture and display
+  aiortc        - WebRTC video streaming to browser
+  aiohttp       - Web server for WebRTC signaling
+  av            - Video frame encoding for WebRTC
+
+INSTALL:
+  py -m pip install -r requirements.txt
+
+--------------------------------------------------------------------------------
+lagtester.py
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  Simple RTSP test script (no AI). Pre-existing / utility.
+
+WHAT IT DOES:
+  1. Opens rtsp://localhost:8554/live
+  2. Shows raw stream in OpenCV window
+  3. No detection, no latency optimization
+
+USE WHEN:
+  You want to verify MediaMTX and camera are working before running AI.
+
+HOW TO RUN:
+  py lagtester.py
+  ESC = quit
+
+--------------------------------------------------------------------------------
+latencytest.py
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  Latency measurement test script (no real AI). Pre-existing / utility.
+
+WHAT IT DOES:
+  1. Opens RTSP stream with buffer size 1
+  2. Measures capture delay, dummy AI delay, total pipeline delay
+  3. Prints timing per frame to console
+  4. Shows grayscale frame in window
+
+USE WHEN:
+  Debugging stream latency before adding YOLO inference.
+
+HOW TO RUN:
+  py latencytest.py
+  Q = quit
+
+--------------------------------------------------------------------------------
+newfile.py
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  OpenVINO device checker utility. Pre-existing / utility.
+
+WHAT IT DOES:
+  1. Lists all OpenVINO available devices (CPU, GPU, etc.)
+  2. Prints full device names
+
+USE WHEN:
+  Checking what inference hardware OpenVINO can use on this PC.
+
+HOW TO RUN:
+  py newfile.py
+
+--------------------------------------------------------------------------------
+kernel.errors.txt
+--------------------------------------------------------------------------------
+WHAT IT IS:
+  System/kernel error log file (not part of the application code).
+  Likely auto-generated by the OS or a tool. Not used by any script.
+
+================================================================================
+RUN ORDER (STEP BY STEP)
+================================================================================
+
+STEP 1 - Start MediaMTX (RTSP server)
+  Must be running on port 8554 before anything else.
+
+STEP 2 - Publish video to the stream
+  OBS, camera, or ffmpeg pushes to:
+  rtsp://localhost:8554/live
+
+STEP 3 - Verify stream (optional)
+  py lagtester.py
+
+STEP 4 - Choose ONE viewer:
+
+  OPTION A - Local OpenCV window:
+    py ai_testor.py
+
+  OPTION B - Browser WebRTC:
+    py webrtc_server.py
+    Open http://localhost:8080 -> Connect
+
+================================================================================
+PERFORMANCE NOTES
+================================================================================
+
+CURRENT HARDWARE:
+  CPU only (no CUDA GPU detected)
+
+MODEL PERFORMANCE ON THIS PC:
+  OpenVINO 640x640 (current fallback) : ~4000ms per inference
+  fire_smoke.pt at 320x320           : ~300-800ms (file not on this PC yet)
+
+TO GET AI LATENCY UNDER 1000ms:
+  Copy fire_smoke.pt to: D:\Fypmodels\fire_smoke.pt
+  Restart ai_testor.py or webrtc_server.py
+
+ADDING 2 MORE AI MODELS:
+  Round-robin (recommended): same per-call latency, each model updates less often
+  All 3 every frame: ~3x latency (~12000ms with OpenVINO, ~1500ms with .pt)
+  Parallel threads on CPU: usually no real speedup, causes CPU contention
+
+HUD STATS EXPLAINED:
+  AI latency   = time for last YOLO inference (ms)
+  Display FPS  = how fast the viewer refreshes
+  Capture FPS  = how fast frames arrive from RTSP
+  Queue depth  = frames waiting for AI (should stay 0-3; high = AI too slow)
+
+================================================================================
+KNOWN ISSUES / TROUBLESHOOTING
+================================================================================
+
+ISSUE: AI latency ~4000ms
+FIX:   Use fire_smoke.pt instead of OpenVINO model
+
+ISSUE: Video frozen / laggy
+FIX:   Already fixed with threaded pipeline. Restart script.
+
+ISSUE: Capture FPS very low (0.5)
+FIX:   Already fixed (removed 30-frame grab drain). Restart script.
+
+ISSUE: [h264] error while decoding MB
+CAUSE: RTSP packet loss / stream corruption (usually non-fatal)
+FIX:   Check camera/network; try rtsp_transport tcp in pipeline
+
+ISSUE: Stream not opened
+FIX:   Start MediaMTX first; verify publisher is sending to /live
+
+ISSUE: WebRTC page shows Disconnected
+FIX:   Run webrtc_server.py; click Connect button on page
+
+ISSUE: FFmpeg output broken
+FIX:   Install ffmpeg; set correct path in ffmpeg_streamer.py
+
+================================================================================
+FILES YOU SHOULD EDIT FOR YOUR SETUP
+================================================================================
+
+ai_testor.py:
+  - RTSP_URL (your stream address)
+  - MODEL_PATH (path to fire_smoke.pt)
+  - ENABLE_FFMPEG_OUTPUT (True/False)
+
+webrtc_server.py:
+  - Default RTSP URL via --rtsp arg
+  - Model path via --model arg or resolve_model() candidates
+
+stream_pipeline.py:
+  - conf threshold (default 0.40)
+  - queue_size (default 3)
+  - output_size (default 640x480)
+  - rtsp_transport (tcp or udp)
+
+================================================================================
+END OF SUMMARY
+================================================================================

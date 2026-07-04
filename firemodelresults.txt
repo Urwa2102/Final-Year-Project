@@ -1,0 +1,136 @@
+================================================================================
+                     FIRE & SMOKE DETECTION MODEL REPORT
+                          File: fire_smoke.pt
+================================================================================
+
+DATE OF TRAINING     : 2025-11-10 (18:41:38 UTC)
+ULTRALYTICS VERSION  : 8.3.227 (YOLOv8)
+LICENSE              : AGPL-3.0 (https://ultralytics.com/license)
+
+--------------------------------------------------------------------------------
+1. MODEL ARCHITECTURE
+--------------------------------------------------------------------------------
+
+  Base Model         : YOLOv8s (Small variant)
+  Task               : Object Detection
+  Total Layers       : 129
+  Total Parameters   : 11,136,374 (~11.1 Million)
+  Gradients          : 0 (frozen / inference mode)
+  GFLOPs             : 28.6
+
+  Detection Classes  :
+    Class 0          : smoke
+    Class 1          : fire
+
+--------------------------------------------------------------------------------
+2. TRAINING CONFIGURATION
+--------------------------------------------------------------------------------
+
+  Epochs             : 40
+  Batch Size         : 32
+  Image Size         : 640 x 640 pixels
+  Optimizer          : Auto (selected by Ultralytics)
+  Learning Rate (lr0): 0.01
+  Learning Rate (lrf): 0.01  (final LR factor)
+  Momentum           : 0.937
+  Weight Decay       : 0.0005
+  IoU Threshold      : 0.70
+  Warmup Epochs      : (default: 3)
+  Data Config        : /kaggle/working/data.yaml
+
+--------------------------------------------------------------------------------
+3. PERFORMANCE METRICS (Best Epoch)
+--------------------------------------------------------------------------------
+
+  Precision          : 0.7967   (79.67%)
+  Recall             : 0.6791   (67.91%)
+  mAP@50             : 0.7744   (77.44%)
+  mAP@50-95          : 0.4605   (46.05%)
+  Fitness Score      : 0.4605
+
+  -- What these mean --
+  Precision    : Of all detections made, ~80% were correct (low false positives)
+  Recall       : Of all actual fire/smoke instances, ~68% were detected
+  mAP@50       : Mean Average Precision at IoU=0.50 threshold (primary metric)
+  mAP@50-95    : Stricter metric averaged across IoU thresholds 0.50 to 0.95
+
+--------------------------------------------------------------------------------
+4. VALIDATION LOSSES (Final Epoch)
+--------------------------------------------------------------------------------
+
+  Box Loss           : 1.3097   (bounding box localization accuracy)
+  Class Loss         : 1.0765   (classification accuracy)
+  DFL Loss           : 1.2576   (distribution focal loss for box regression)
+
+--------------------------------------------------------------------------------
+5. TRAINING LOSS PROGRESSION (per epoch)
+--------------------------------------------------------------------------------
+
+  Epoch | Box Loss | Cls Loss | DFL Loss | Precision | Recall  | mAP50
+  ------|----------|----------|----------|-----------|---------|-------
+    1   | 1.68434  | 2.15225  | 1.57512  | 0.46154   | 0.43236 | 0.40348
+    5   | 1.62479  | 1.63278  | 1.51057  | 0.52695   | 0.46468 | 0.47706
+   10   | 1.49470  | 1.38613  | 1.42119  | 0.63538   | 0.59468 | 0.63147
+   15   | 1.42556  | 1.24747  | 1.37592  | 0.70155   | 0.61173 | 0.67931
+   20   | 1.37106  | 1.16561  | 1.33897  | 0.71709   | 0.66296 | 0.73046
+   25   | 1.31120  | 1.06156  | 1.29814  | 0.74063   | 0.68298 | 0.75218
+   30   | 1.26681  | 0.98139  | 1.26241  | 0.76098   | 0.68663 | 0.75896
+   35   | 1.24187  | 0.84393  | 1.24478  | 0.78000   | 0.68832 | 0.77300
+   40   | 1.16307  | 0.75309  | 1.19858  | 0.77574   | 0.69608 | 0.77293
+
+  (Losses steadily decreased over 40 epochs, indicating healthy training)
+
+--------------------------------------------------------------------------------
+6. VALIDATION LOSS PROGRESSION (per epoch)
+--------------------------------------------------------------------------------
+
+  Epoch | Val Box  | Val Cls  | Val DFL
+  ------|----------|----------|--------
+    1   | 1.75468  | 19.6474  | 1.66849
+    5   | 1.56874  |  2.72369 | 1.45746
+   10   | 1.47522  |  3.27055 | 1.40174
+   15   | 1.42893  |  1.75085 | 1.33341
+   20   | 1.33946  |  1.75741 | 1.26994
+   25   | 1.33927  |  1.51247 | 1.26787
+   30   | 1.31316  |  1.17181 | 1.24380
+   35   | 1.31415  |  1.08382 | 1.25504
+   40   | 1.32112  |  1.02832 | 1.27050
+
+  (Val cls loss dropped sharply from ~19.6 to ~1.0, indicating good convergence)
+
+--------------------------------------------------------------------------------
+7. LEARNING RATE SCHEDULE
+--------------------------------------------------------------------------------
+
+  The learning rate was warmed up over the first ~3 epochs, then decayed
+  using a cosine/linear schedule from 0.00158 down to 0.0000579 by epoch 40.
+
+  Epoch 1  LR: 0.000554
+  Epoch 3  LR: 0.001583  (peak after warmup)
+  Epoch 10 LR: 0.001296
+  Epoch 20 LR: 0.000883
+  Epoch 30 LR: 0.000471
+  Epoch 40 LR: 0.0000579
+
+--------------------------------------------------------------------------------
+8. SUMMARY & OBSERVATIONS
+--------------------------------------------------------------------------------
+
+  - The model trained for 40 epochs on a Kaggle environment.
+  - Precision (~80%) is strong, meaning most detected objects are real detections.
+  - Recall (~68%) suggests the model misses roughly 1 in 3 fire/smoke instances.
+  - mAP@50 of 77.4% is a solid result for a YOLOv8s model on this task.
+  - mAP@50-95 of 46.1% reflects stricter localization accuracy requirements.
+  - Training losses decreased consistently — no signs of divergence.
+  - Validation cls loss dropped from ~19.6 (epoch 1) to ~1.03 (epoch 40),
+    showing the model learned to distinguish fire vs smoke reliably.
+
+  RECOMMENDATIONS:
+  - To improve recall: lower the inference confidence threshold (e.g., 0.25).
+  - To improve precision: raise the confidence threshold (e.g., 0.5+).
+  - Consider training for additional epochs or with a larger model (YOLOv8m/l)
+    for further accuracy gains.
+
+================================================================================
+                              END OF REPORT
+================================================================================

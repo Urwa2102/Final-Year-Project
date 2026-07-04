@@ -1,0 +1,220 @@
+[{
+  "_id": {
+    "$oid": "6a36bcadeeea25c4f3d94c37"
+  },
+  "category": "person",
+  "track_id": "1",
+  "bbox": [
+    -319,
+    -369,
+    752,
+    464
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:15:41.739Z"
+  },
+  "frame_count": 299,
+  "last_seen": {
+    "$date": "2026-06-20T16:29:38.709Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36bd9aeeea25c4f3d94cd5"
+  },
+  "category": "person",
+  "track_id": "4",
+  "bbox": [
+    173,
+    185,
+    407,
+    471
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:19:38.510Z"
+  },
+  "frame_count": 85,
+  "last_seen": {
+    "$date": "2026-06-20T16:23:58.278Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36bd9aeeea25c4f3d94cd7"
+  },
+  "category": "person",
+  "track_id": "5",
+  "bbox": [
+    443,
+    298,
+    752,
+    473
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:19:38.510Z"
+  },
+  "frame_count": 31,
+  "last_seen": {
+    "$date": "2026-06-20T16:21:12.788Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36be22eeea25c4f3d94d68"
+  },
+  "category": "person",
+  "track_id": "11",
+  "bbox": [
+    439,
+    737,
+    50,
+    494
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:21:54.329Z"
+  },
+  "frame_count": 32,
+  "last_seen": {
+    "$date": "2026-06-20T16:23:28.781Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36be37eeea25c4f3d94d83"
+  },
+  "track_id": "14",
+  "category": "person",
+  "bbox": [
+    69,
+    5,
+    640,
+    472
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:22:15.915Z"
+  },
+  "frame_count": 79,
+  "last_seen": {
+    "$date": "2026-06-20T16:25:58.926Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36beceeeea25c4f3d94e4b"
+  },
+  "track_id": "17",
+  "category": "person",
+  "bbox": [
+    2,
+    277,
+    364,
+    474
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:24:46.237Z"
+  },
+  "frame_count": 32,
+  "last_seen": {
+    "$date": "2026-06-20T16:26:22.960Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36bfa2eeea25c4f3d94f2e"
+  },
+  "track_id": "23",
+  "category": "person",
+  "bbox": [
+    617,
+    -13,
+    1158,
+    481
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:28:18.947Z"
+  },
+  "frame_count": 33,
+  "last_seen": {
+    "$date": "2026-06-20T16:29:56.940Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36bfc1eeea25c4f3d94f54"
+  },
+  "category": "person",
+  "track_id": "26",
+  "bbox": [
+    -171,
+    395,
+    -83,
+    466
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:28:49.539Z"
+  },
+  "frame_count": 76,
+  "last_seen": {
+    "$date": "2026-06-20T16:32:30.395Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36c041eeea25c4f3d94fd7"
+  },
+  "category": "person",
+  "track_id": "31",
+  "bbox": [
+    131,
+    78,
+    481,
+    469
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:30:57.058Z"
+  },
+  "frame_count": 40,
+  "last_seen": {
+    "$date": "2026-06-20T16:32:47.746Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36c12feeea25c4f3d95084"
+  },
+  "track_id": "43",
+  "category": "person",
+  "bbox": [
+    39,
+    140,
+    486,
+    472
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:34:55.356Z"
+  },
+  "frame_count": 73,
+  "last_seen": {
+    "$date": "2026-06-20T16:40:09.327Z"
+  }
+},
+{
+  "_id": {
+    "$oid": "6a36c137eeea25c4f3d9508c"
+  },
+  "track_id": "7",
+  "category": "weapon",
+  "bbox": [
+    -44,
+    422,
+    30,
+    496
+  ],
+  "first_seen": {
+    "$date": "2026-06-20T16:35:03.979Z"
+  },
+  "frame_count": 31,
+  "last_seen": {
+    "$date": "2026-06-20T16:39:55.024Z"
+  }
+}]

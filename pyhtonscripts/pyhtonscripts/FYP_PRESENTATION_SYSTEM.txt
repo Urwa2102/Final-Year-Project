@@ -1,0 +1,66 @@
+================================================================================
+     FINAL YEAR PROJECT — SYSTEM WORKING EXPLANATION (FOR PRESENTATION)
+================================================================================
+
+DETAILED PARAGRAPH
+------------------
+
+This project is a real-time AI surveillance system that detects persons, fire,
+smoke, and weapons from a live webcam feed and displays the annotated video in
+a web browser with low latency. The complete pipeline works as follows: the HP
+HD Camera is captured by FFmpeg and published to a local RTSP stream through
+MediaMTX (rtsp://127.0.0.1:8554/live) at 640×480 resolution and 15 frames per
+second. The Python backend (webrtc_server.py) uses a custom LowLatencyPipeline
+(stream_pipeline.py) that runs two separate threads — a Capture Thread and a
+Detection Thread — so video display never freezes while AI runs. The Capture
+Thread reads frames from RTSP using an FFmpeg pipe decoder (rtsp_capture.py),
+stores the latest frame, and pushes copies into a bounded queue (max 3 frames;
+old frames are dropped to prevent lag). The Detection Thread pulls the latest
+frame and runs exactly one YOLO model per step using a hazard-heavy scheduling
+strategy: the fast fire/smoke model runs on most frames, the person model runs
+every 8th frame, and the weapon model runs every 20th frame. This design keeps
+CPU usage controlled on our Intel i5-8265U (CPU-only, no GPU) while still
+running all three models. Three ONNX models are used via Ultralytics and ONNX
+Runtime (CPUExecutionProvider): (1) YOLO11s person detector — yolo11s (1).onnx
+at 640×640 input, COCO class 0, confidence threshold 0.15; (2) fire/smoke
+detector — fire_smoke.onnx at 320×320 input, confidence 0.35; (3) weapon
+detector — weapon.onnx at 640×640 input, confidence 0.35. After each inference,
+bounding boxes from all three models are merged and drawn on the live frame
+(person = cyan, fire = red, smoke = grey, weapon = orange). The annotated video
+is streamed to the browser through WebRTC (aiortc + aiohttp) and the dashboard
+(web/index.html) shows live stats: AI latency, display FPS (~30 fps), capture FPS
+(~15 fps), queue depth, and detection alerts. Measured per-step inference latency
+on this hardware is approximately 80–150 ms when the fire/smoke model runs
+(most common step), 300–700 ms when the person model runs (every 8th step), and
+800–1200 ms when the weapon model runs (every 20th step). The displayed AI
+latency shows the last completed inference step, so it typically fluctuates
+between ~80 ms and ~250 ms during normal operation, with occasional spikes to
+~300–700 ms on person steps and ~800–1200 ms on weapon steps. The weighted
+average step latency across a full 20-frame cycle is roughly 150–220 ms because
+fire/smoke dominates the schedule (~85% of steps). Video remains smooth because
+the display path never waits for AI — boxes are drawn from the last known
+detections while new inference continues in the background. The tech stack is
+Python 3, Ultralytics YOLO, ONNX Runtime, OpenCV, FFmpeg, MediaMTX, aiortc,
+aiohttp, and av, forming an end-to-end pipeline from camera capture to browser-
+based WebRTC monitoring with real-time multi-class object detection.
+
+
+3 BULLET POINTS FOR PPT
+-----------------------
+
+• Triple-model AI pipeline (Person + Fire/Smoke + Weapon) using YOLO ONNX
+  models with threaded capture/detection architecture — video stays live at
+  ~15 fps capture / ~30 fps display while AI runs independently in background.
+
+• Hazard-heavy scheduling on CPU: fire/smoke runs ~85% of inference steps
+  (~80–150 ms), person every 8th frame (~300–700 ms), weapon every 20th frame
+  (~800–1200 ms) — average step latency ~150–220 ms with real-time fluctuation.
+
+• End-to-end WebRTC dashboard: FFmpeg + MediaMTX RTSP ingest → ONNX Runtime
+  inference → bounding-box overlay → browser stream with live latency, FPS,
+  and detection alerts (person / fire / smoke / weapon).
+
+
+================================================================================
+END
+================================================================================

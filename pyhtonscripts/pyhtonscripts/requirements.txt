@@ -1,0 +1,7 @@
+ultralytics
+opencv-python
+aiortc
+aiohttp
+av
+onnxruntime
+onnx
